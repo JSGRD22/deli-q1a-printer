@@ -744,22 +744,24 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Alignment & Object Actions
-  document.getElementById('btnCenterHoriz').addEventListener('click', () => {
+  function centerActiveObject(axis, position) {
     const active = canvas.getActiveObject();
-    if (active) {
-      canvas.centerObjectH(active);
-      canvas.renderAll();
-      pushHistory();
-    }
+    if (!active) return;
+
+    const center = active.getCenterPoint();
+    center[axis] = position;
+    active.setPositionByOrigin(center, 'center', 'center');
+    active.setCoords();
+    canvas.renderAll();
+    pushHistory();
+  }
+
+  document.getElementById('btnCenterHoriz').addEventListener('click', () => {
+    centerActiveObject('x', canvasW / 2);
   });
 
   document.getElementById('btnCenterVert').addEventListener('click', () => {
-    const active = canvas.getActiveObject();
-    if (active) {
-      canvas.centerObjectV(active);
-      canvas.renderAll();
-      pushHistory();
-    }
+    centerActiveObject('y', canvasH / 2);
   });
 
   document.getElementById('btnRotate90').addEventListener('click', () => {
@@ -882,14 +884,20 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // ── PNG Export ───────────────────────────────────────────────────────
-  document.getElementById('btnExportPng').addEventListener('click', () => {
-    // Generate at 1:1 scale (no zoom factor)
-    const dataUrl = canvas.toDataURL({
+  function captureLabelPng() {
+    const zoom = canvas.getZoom();
+    // Fabric truncates the output dimensions. Allow half a pixel for zoom rounding.
+    return canvas.toDataURL({
       format: 'png',
-      multiplier: 1 / zoomLevel
+      multiplier: 1 / zoom,
+      width: (canvasW + 0.5) * zoom,
+      height: (canvasH + 0.5) * zoom
     });
+  }
+
+  document.getElementById('btnExportPng').addEventListener('click', () => {
     const a = document.createElement('a');
-    a.href = dataUrl;
+    a.href = captureLabelPng();
     a.download = `label_${canvasW}x${canvasH}.png`;
     a.click();
     showToast('高清 PNG 已导出', 'success');
@@ -907,7 +915,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isDitherPreview) {
       savedJsonBeforePreview = JSON.stringify(canvas.toJSON());
       // Render canvas to 1-bit image and show preview
-      const dataUrl = canvas.toDataURL({ format: 'png', multiplier: 1 / zoomLevel });
+      const dataUrl = captureLabelPng();
       const img = new Image();
       img.onload = () => {
         const offCanvas = document.createElement('canvas');
@@ -962,10 +970,68 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // ── Scan Bluetooth Printers ─────────────────────────────────────────
+  const printerMacInput = document.getElementById('printerMacInput');
+  const deviceStatusPill = document.getElementById('deviceStatusPill');
+  const deviceStatusText = deviceStatusPill.querySelector('.device-name');
+  const printerStatuses = {
+    disconnected: ['未连接', '提交打印任务时将自动连接蓝牙打印机'],
+    connecting: ['连接中', '正在连接所选蓝牙打印机'],
+    connected: ['已连接', '已连接所选蓝牙打印机'],
+    unknown: ['状态未知', '无法确认蓝牙连接状态']
+  };
+  let printerStatusRequest;
+  let printerStatusTimer;
+
+  function setPrinterStatus(state) {
+    if (deviceStatusPill.dataset.state === state) return;
+    const [text, tooltip] = printerStatuses[state];
+    deviceStatusPill.dataset.state = state;
+    deviceStatusPill.title = tooltip;
+    deviceStatusText.textContent = `Q1A ${text}`;
+  }
+
+  async function refreshPrinterStatus() {
+    const request = new AbortController();
+    printerStatusRequest = request;
+    const params = new URLSearchParams({ mac: printerMacInput.value.trim() });
+    const timeout = setTimeout(() => request.abort(), 3000);
+    try {
+      const response = await fetch(`/api/printer/status?${params}`, {
+        cache: 'no-store',
+        signal: request.signal
+      });
+      if (!response.ok) throw new Error('Unable to read printer status');
+      const { state } = await response.json();
+      if (request === printerStatusRequest) setPrinterStatus(state);
+    } catch {
+      if (request === printerStatusRequest) setPrinterStatus('unknown');
+    } finally {
+      clearTimeout(timeout);
+      if (request === printerStatusRequest) {
+        const printing = btnExecutePrint.disabled || btnQuickTestPrint?.disabled;
+        printerStatusTimer = setTimeout(refreshPrinterStatus, printing ? 250 : 5000);
+      }
+    }
+  }
+
+  function watchPrinterStatus() {
+    clearTimeout(printerStatusTimer);
+    printerStatusRequest?.abort();
+    refreshPrinterStatus();
+  }
+
+  function printerAddressChanged() {
+    setPrinterStatus('unknown');
+    watchPrinterStatus();
+  }
+
+  printerMacInput.addEventListener('change', printerAddressChanged);
+
   const btnResetMac = document.getElementById('btnResetMac');
   if (btnResetMac) {
     btnResetMac.addEventListener('click', () => {
-      document.getElementById('printerMacInput').value = '5E:55:09:F0:A2:1E';
+      printerMacInput.value = '5E:55:09:F0:A2:1E';
+      printerAddressChanged();
       showToast('已恢复默认 MAC 地址: 5E:55:09:F0:A2:1E', 'info');
     });
   }
@@ -980,7 +1046,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (data.devices && data.devices.length > 0) {
         const deliDev = data.devices.find(d => d.is_deli);
         if (deliDev) {
-          document.getElementById('printerMacInput').value = deliDev.address;
+          printerMacInput.value = deliDev.address;
+          printerAddressChanged();
           showToast(`已成功匹配到得力打印机: ${deliDev.name} [${deliDev.address}]`, 'success');
         } else {
           // Do NOT overwrite with random unrelated Bluetooth devices!
@@ -1015,16 +1082,14 @@ document.addEventListener('DOMContentLoaded', () => {
     canvas.discardActiveObject();
     canvas.renderAll();
 
-    const dataUrl = canvas.toDataURL({
-      format: 'png',
-      multiplier: 1 / zoomLevel
-    });
+    const dataUrl = captureLabelPng();
 
-    const mac = document.getElementById('printerMacInput').value.trim();
+    const mac = printerMacInput.value.trim();
     const density = parseInt(document.getElementById('printDensitySelect').value, 10);
     const copies = parseInt(document.getElementById('copiesInput').value, 10) || 1;
 
     btnExecutePrint.disabled = true;
+    watchPrinterStatus();
     btnExecutePrint.classList.add('printing');
     document.getElementById('printBtnText').innerText = '正在连接与打印...';
     printStatusMsg.className = 'print-status-msg active';
@@ -1058,6 +1123,7 @@ document.addEventListener('DOMContentLoaded', () => {
       showToast('打印失败: ' + err.message, 'error');
     } finally {
       btnExecutePrint.disabled = false;
+      watchPrinterStatus();
       btnExecutePrint.classList.remove('printing');
       document.getElementById('printBtnText').innerText = '立即打印至得力 Q1A';
     }
@@ -1067,8 +1133,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnQuickTestPrint = document.getElementById('btnQuickTestPrint');
   if (btnQuickTestPrint) {
     btnQuickTestPrint.addEventListener('click', async () => {
-      const mac = document.getElementById('printerMacInput').value.trim();
+      const mac = printerMacInput.value.trim();
       btnQuickTestPrint.disabled = true;
+      watchPrinterStatus();
       showToast('正在向得力 Q1A 发送自检测试页...', 'info');
       try {
         const resp = await fetch('/api/test_print', {
@@ -1083,6 +1150,7 @@ document.addEventListener('DOMContentLoaded', () => {
         showToast('自检测试失败: ' + err.message, 'error');
       } finally {
         btnQuickTestPrint.disabled = false;
+        watchPrinterStatus();
       }
     });
   }
@@ -1105,6 +1173,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Initial setup: Load default storage template
   templates.storage();
   applyZoom();
+  watchPrinterStatus();
 
   // Ensure canvas re-renders when FusionPixel webfont completes loading
   if (document.fonts) {
@@ -1118,9 +1187,9 @@ document.addEventListener('DOMContentLoaded', () => {
     .then(r => r.json())
     .then(cfg => {
       if (cfg && cfg.default_mac) {
-        const macInput = document.getElementById('printerMacInput');
-        if (macInput && !macInput.value) {
-          macInput.value = cfg.default_mac;
+        if (!printerMacInput.value) {
+          printerMacInput.value = cfg.default_mac;
+          printerAddressChanged();
         }
       }
     })

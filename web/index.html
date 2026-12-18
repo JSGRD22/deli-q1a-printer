@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>得力 Q1A 标签工坊 (Deli Label Studio)</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=1.3.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=1.3.1">
   <!-- Offline JS Libraries -->
   <script src="/static/vendor/fabric.min.js"></script>
   <script src="/static/vendor/jsbarcode.all.min.js"></script>
@@ -92,9 +92,9 @@
           导出图片
         </button>
 
-        <div class="device-pill ready" id="deviceStatusPill" title="蓝牙打印机已就绪">
-          <span class="status-indicator"></span>
-          <span class="device-name">Q1A_SS_A21E</span>
+        <div class="device-pill" id="deviceStatusPill" data-state="unknown" role="status" title="无法确认蓝牙连接状态">
+          <span class="status-indicator" aria-hidden="true"></span>
+          <span class="device-name">Q1A 状态未知</span>
         </div>
       </div>
     </header>
@@ -482,6 +482,6 @@
   <div class="toast-container" id="toastContainer"></div>
 
   <!-- Main WebApp Logic -->
-  <script src="/static/js/app.js?v=1.5.2"></script>
+  <script src="/static/js/app.js?v=1.5.4"></script>
 </body>
 </html>

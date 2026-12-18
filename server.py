@@ -15,7 +15,7 @@ from typing import Optional
 from PIL import Image
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 import uvicorn
@@ -26,11 +26,11 @@ from core import (
     WIDTH_PX,
     HEIGHT_PX,
     DeliPrinter,
-    print_job,
     render_text_label
 )
 
 app = FastAPI(title="Deli Q1A Label Studio", description="Web-based Label Designer and BLE Driver for Deli Q1A")
+active_printers: dict[str, set[DeliPrinter]] = {}
 
 # Enable CORS for local development flexibility
 app.add_middleware(
@@ -61,6 +61,26 @@ class TestPrintRequest(BaseModel):
 
 class ScanResponse(BaseModel):
     devices: list
+
+async def print_job(mac: str, img: Image.Image, density: int, copies: int):
+    printer = DeliPrinter(mac)
+    key = mac.upper()
+    printers = active_printers.setdefault(key, set())
+    printers.add(printer)
+    try:
+        await printer.run_job(img=img, density=density, copies=copies)
+    finally:
+        printers.remove(printer)
+        if not printers:
+            del active_printers[key]
+
+@app.get("/api/printer/status")
+async def printer_status(mac: str = DEFAULT_MAC):
+    key = (mac.strip() or DEFAULT_MAC).upper()
+    printers = active_printers.get(key)
+    if not printers:
+        return {"state": "disconnected"}
+    return {"state": "connected" if any(printer.is_connected for printer in printers) else "connecting"}
 
 @app.get("/")
 async def serve_index():

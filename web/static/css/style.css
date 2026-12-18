@@ -277,20 +277,47 @@ body {
   border-radius: 20px;
   font-size: 12px;
   font-weight: 600;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
-.device-pill.ready {
+.device-pill[data-state="connected"] {
   background-color: var(--success-bg);
   border: 1px solid #a7f3d0;
   color: #065f46;
+}
+
+.device-pill[data-state="connecting"] {
+  background-color: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.device-pill[data-state="disconnected"] {
+  background-color: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
 }
 
 .device-pill .status-indicator {
   width: 8px;
   height: 8px;
   border-radius: 50%;
+  background-color: var(--text-muted);
+}
+
+.device-pill[data-state="connected"] .status-indicator {
   background-color: var(--success-color);
-  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+}
+
+.device-pill[data-state="connecting"] .status-indicator {
+  background-color: var(--warning-color);
+}
+
+.device-pill[data-state="disconnected"] .status-indicator {
+  background-color: var(--danger-color);
 }
 
 /* ── Main Layout Body ────────────────────────────────────────────────────── */
@@ -1058,7 +1085,6 @@ body {
   align-items: center;
   gap: 8px;
   animation: slideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-  pointer-events: auto;
 }
 
 .toast.success { background-color: #065f46; }

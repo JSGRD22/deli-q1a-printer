@@ -39,6 +39,10 @@ class DeliPrinter:
         self.mac = mac
         self.client: Optional[BleakClient] = None
 
+    @property
+    def is_connected(self) -> bool:
+        return self.client is not None and self.client.is_connected
+
     @staticmethod
     async def scan(timeout: float = 5.0) -> list:
         """Scans for nearby BLE devices, identifying Deli printers."""
@@ -200,11 +204,14 @@ class DeliPrinter:
 
         print("All labels printed smoothly and successfully!")
 
+    async def run_job(self, img: Image.Image, density: int = 1, copies: int = 1):
+        """Connect, print, and disconnect for one job."""
+        try:
+            await self.connect()
+            await self.print_image(img=img, density=density, copies=copies)
+        finally:
+            await self.disconnect()
+
 async def print_job(mac: str, img: Image.Image, density: int = 1, copies: int = 1):
     """Convenience helper function to connect, print, and disconnect in one call."""
-    printer = DeliPrinter(mac=mac)
-    try:
-        await printer.connect()
-        await printer.print_image(img=img, density=density, copies=copies)
-    finally:
-        await printer.disconnect()
+    await DeliPrinter(mac=mac).run_job(img=img, density=density, copies=copies)
