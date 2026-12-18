@@ -572,15 +572,6 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
   };
-      JsBarcode(bcCanvas, '199026', { format: 'CODE128', displayValue: false, height: 38, margin: 0 });
-      fabric.Image.fromURL(bcCanvas.toDataURL(), (img) => {
-        img.set({ left: canvasW - 18, top: 44, originX: 'right', originY: 'center', scaleX: 0.85, scaleY: 0.85 });
-        canvas.add(img);
-        canvas.renderAll();
-        pushHistory();
-      });
-    }
-  };
 
   document.querySelectorAll('.template-card').forEach(card => {
     card.addEventListener('click', () => {
@@ -1076,10 +1067,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnQuickTestPrint = document.getElementById('btnQuickTestPrint');
   if (btnQuickTestPrint) {
     btnQuickTestPrint.addEventListener('click', async () => {
+      const mac = document.getElementById('printerMacInput').value.trim();
       btnQuickTestPrint.disabled = true;
       showToast('正在向得力 Q1A 发送自检测试页...', 'info');
       try {
-        const resp = await fetch('/api/test_print', { method: 'POST' });
+        const resp = await fetch('/api/test_print', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mac })
+        });
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.detail || '自检测试打印失败');
         showToast(data.message || '自检测试页打印完成！', 'success');

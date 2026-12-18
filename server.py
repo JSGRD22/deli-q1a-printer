@@ -56,6 +56,9 @@ class PrintRequest(BaseModel):
     width: Optional[int] = WIDTH_PX
     height: Optional[int] = HEIGHT_PX
 
+class TestPrintRequest(BaseModel):
+    mac: Optional[str] = None
+
 class ScanResponse(BaseModel):
     devices: list
 
@@ -121,7 +124,7 @@ async def handle_print(req: PrintRequest):
         bw_img = gray.point(lambda p: 0 if p < 128 else 1, mode='1')
 
         # Execute print job over BLE
-        mac = req.mac.strip() if req.mac else DEFAULT_MAC
+        mac = (req.mac or "").strip() or DEFAULT_MAC
         copies = max(1, min(20, req.copies or 1))
         density = max(0, min(2, req.density or 1))
 
@@ -144,15 +147,16 @@ async def handle_print(req: PrintRequest):
         raise HTTPException(status_code=500, detail=f"打印失败: {str(e)}")
 
 @app.post("/api/test_print")
-async def handle_test_print():
+async def handle_test_print(req: Optional[TestPrintRequest] = None):
     """Generates and prints the verified test calibration label."""
     try:
+        mac = (req.mac or "").strip() if req else ""
         img = render_text_label(
             "得力 Q1A 标签机\\n免芯片打印成功!\\n15x30mm 间隙纸",
             orientation='landscape',
             border=True
         )
-        await print_job(mac=DEFAULT_MAC, img=img, density=1, copies=1)
+        await print_job(mac=mac or DEFAULT_MAC, img=img, density=1, copies=1)
         return {"success": True, "message": "测试页打印指令已成功发送！"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"测试页打印失败: {str(e)}")

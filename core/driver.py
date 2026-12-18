@@ -5,9 +5,12 @@ Designed for clean porting to Android (BluetoothGatt), iOS (CoreBluetooth), or e
 """
 
 import asyncio
+import re
+import subprocess
 from typing import Optional
 from PIL import Image
 from bleak import BleakClient, BleakScanner
+from bleak.exc import BleakDBusError
 
 from .protocol import (
     DEFAULT_MAC,
@@ -63,7 +66,18 @@ class DeliPrinter:
         """Establishes BLE connection and validates the print service characteristic."""
         print(f"Connecting to Deli Q1A [{self.mac}]...")
         self.client = BleakClient(self.mac, timeout=timeout)
-        await self.client.connect()
+        try:
+            await self.client.connect()
+        except BleakDBusError as error:
+            if error.dbus_error != "org.bluez.Error.BREDR.ProfileUnavailable":
+                raise
+            if not re.fullmatch(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", self.mac):
+                raise
+
+            print(f"BlueZ selected BR/EDR for {self.mac}; retrying over BLE.")
+            await self._prefer_bluez_le()
+            self.client = BleakClient(self.mac, timeout=timeout)
+            await self.client.connect()
 
         if not self.client.is_connected:
             raise ConnectionError(f"Failed to connect to printer at {self.mac}")
@@ -90,6 +104,26 @@ class DeliPrinter:
             pass
 
         print("Connected and verified Deli Q1A print service successfully!")
+
+    async def _prefer_bluez_le(self):
+        # BlueZ can select BR/EDR when the printer advertises as dual-mode.
+        try:
+            result = await asyncio.to_thread(
+                subprocess.run,
+                ["bluetoothctl", "bearer", self.mac, "le"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise ConnectionError(f"Could not run bluetoothctl to select LE: {error}") from error
+
+        if result.returncode:
+            reason = result.stderr.strip() or result.stdout.strip() or f"exit status {result.returncode}"
+            raise ConnectionError(
+                f"BlueZ could not select LE for {self.mac}: {reason}. "
+                "Check that BlueZ supports PreferredBearer and its experimental D-Bus interfaces are enabled."
+            )
 
     async def disconnect(self):
         """Disconnects the BLE connection gracefully."""
