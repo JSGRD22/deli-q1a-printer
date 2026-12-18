@@ -181,7 +181,7 @@ async def handle_test_print(req: Optional[TestPrintRequest] = None):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"测试页打印失败: {str(e)}")
 
-def main():
+async def main():
     port = 8000
     host = "127.0.0.1"
     url = f"http://{host}:{port}"
@@ -191,18 +191,16 @@ def main():
     print(f"📱 默认打印机 MAC: {DEFAULT_MAC}")
     print("=" * 60)
 
-    # Open browser automatically after a short delay
-    async def open_browser():
-        await asyncio.sleep(1.0)
-        webbrowser.open(url)
-
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
-    loop.create_task(open_browser())
-
     config = uvicorn.Config(app=app, host=host, port=port, log_level="info")
     server = uvicorn.Server(config)
-    loop.run_until_complete(server.serve())
+    browser_timer = asyncio.get_running_loop().call_later(1.0, webbrowser.open, url)
+    try:
+        await server.serve()
+    finally:
+        browser_timer.cancel()
 
 if __name__ == '__main__':
-    main()
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
